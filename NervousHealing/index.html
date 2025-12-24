@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Ω‑Stabilis Pilot</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="title">Ω‑Stabilis Pilot</div>
+    <div class="subtitle">Rhythm + geometry pacing for regulation (not medical care)</div>
+  </header>
+
+  <main class="main">
+    <canvas id="viz" aria-label="visualization"></canvas>
+
+    <section class="panel" role="region" aria-label="controls">
+      <div class="row">
+        <label>Preset (Ω‑Master)</label>
+        <select id="preset"></select>
+      </div>
+
+      <div class="row">
+        <label>Archetype (12×12 Frequency Matrix)</label>
+        <select id="archetype"></select>
+      </div>
+
+      <div class="row two">
+        <button id="start" class="primary">Start 8‑Min Reset</button>
+        <button id="stop" class="danger" disabled>Stop</button>
+      </div>
+
+      <div class="row">
+        <button id="grounding" class="secondary">Grounding Mode (one‑tap)</button>
+        <div class="hint">Instantly simplifies visuals + lowers motion/contrast safely (no abrupt audio changes).</div>
+      </div>
+
+      <div class="row">
+        <button id="viewLogs" class="secondary">View Session Log</button>
+      </div>
+
+      <div class="row">
+      <div class="row">
+        <label for="comfort">Comfort</label>
+        <input id="comfort" type="range" min="0" max="100" value="40" />
+        <div class="hint"><span id="comfortLabel">40</span>% (safe volume + gentle contrast; start low)</div>
+      </div>
+
+      <details class="row small">
+        <summary>Advanced controls</summary>
+        <div class="row">
+          <label for="volume">Volume cap</label>
+          <input id="volume" type="range" min="0" max="100" value="40" />
+          <div class="hint"><span id="volumeLabel">40</span>%</div>
+        </div>
+        <div class="row">
+          <label for="motion">Motion</label>
+          <input id="motion" type="range" min="0" max="100" value="35" />
+          <div class="hint"><span id="motionLabel">35</span>% (lower if dizzy / overstimulated)</div>
+        </div>
+        <label class="checkLine"><input id="showEdges" type="checkbox" checked /> Show lattice edges</label>
+      </details>
+      </div>
+
+      <div class="row small">
+        <details>
+          <summary>Safety & scope</summary>
+          <p>
+            This app supports relaxation/grounding via rhythmic sound + visuals. It is not intended to diagnose, treat, cure, or prevent any disease.
+            Stop if uncomfortable. Avoid use if you have photosensitive epilepsy or seizure risk triggered by light patterns.
+          </p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <!-- Pre-session check-in -->
+  <div id="modalPre" class="modal" aria-hidden="true">
+    <div class="modalCard" role="dialog" aria-modal="true" aria-labelledby="preTitle">
+      <h2 id="preTitle">Check-in (1 minute)</h2>
+      <p class="smallText">This session is for relaxation/grounding. It is not medical care.</p>
+
+      <div class="row">
+        <label for="preState">Right now I feel…</label>
+        <select id="preState">
+          <option value="1">1 — very activated / stressed</option>
+          <option value="2">2</option>
+          <option value="3" selected>3 — neutral</option>
+          <option value="4">4</option>
+          <option value="5">5 — calm / settled</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <label for="preBody">Body discomfort level</label>
+        <select id="preBody">
+          <option value="0" selected>0 — none</option>
+          <option value="1">1 — mild</option>
+          <option value="2">2 — moderate</option>
+          <option value="3">3 — strong</option>
+        </select>
+      </div>
+
+      <details class="row small">
+        <summary>Safety screen (Ω‑HBR posture)</summary>
+        <p class="smallText">If you have red flags (e.g., chest pain with shortness of breath, fainting, severe new neurologic symptoms), seek urgent evaluation instead of using this session.</p>
+        <label class="checkLine"><input id="preRedFlag" type="checkbox" /> I am experiencing a red flag symptom right now</label>
+        <div id="preRedFlagMsg" class="warn" style="display:none;">
+          Please stop here and seek urgent care. This app is not appropriate for red flags.
+        </div>
+      </details>
+
+      <div class="row two">
+        <button id="preCancel" class="secondary">Cancel</button>
+        <button id="preContinue" class="primary">Start Session</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Post-session check-out -->
+  <div id="modalPost" class="modal" aria-hidden="true">
+    <div class="modalCard" role="dialog" aria-modal="true" aria-labelledby="postTitle">
+      <h2 id="postTitle">Check-out</h2>
+
+      <div class="row">
+        <label for="postState">Now I feel…</label>
+        <select id="postState">
+          <option value="1">1 — very activated / stressed</option>
+          <option value="2">2</option>
+          <option value="3" selected>3 — neutral</option>
+          <option value="4">4</option>
+          <option value="5">5 — calm / settled</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <label for="postNotes">Notes (optional)</label>
+        <textarea id="postNotes" rows="3" placeholder="One line about what you noticed…"></textarea>
+      </div>
+
+      <div class="row two">
+        <button id="postDiscard" class="secondary">Discard</button>
+        <button id="postSave" class="primary">Save Log</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Logs -->
+  <div id="modalLogs" class="modal" aria-hidden="true">
+    <div class="modalCard" role="dialog" aria-modal="true" aria-labelledby="logsTitle">
+      <h2 id="logsTitle">Session Log (local only)</h2>
+      <div id="logsList" class="logsList"></div>
+      <div class="row two">
+        <button id="logsClose" class="secondary">Close</button>
+        <button id="logsExport" class="primary">Export JSON</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
