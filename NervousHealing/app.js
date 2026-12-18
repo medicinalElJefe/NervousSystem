@@ -59,15 +59,21 @@ const motion = document.getElementById('motion');
 const motionLabel = document.getElementById('motionLabel');
 const showEdgesEl = document.getElementById('showEdges');
 const groundingBtn = document.getElementById('grounding');
+startBtn.disabled = true;
 let advancedTouched = false;
+let comfort01 = 0.40, comfortT = comfort01;
+let volume01 = 0.40, volumeT = volume01;
+let motion01 = 0.35, motionT = motion01;
+let edgeAlpha = 1, edgeAlphaT = 1;
+let showEdges = true;
 
 // --- Control wiring (mobile-safe defaults) ---
 function pctTo01(v){ return clamp(parseFloat(v)/100, 0, 1); }
 
 function syncLabels(){
-  comfortLabel.textContent = Math.round(comfort01*100);
-  volumeLabel.textContent  = Math.round(volume01*100);
-  motionLabel.textContent  = Math.round(motion01*100);
+  comfortLabel.textContent = Math.round(comfortT*100);
+  volumeLabel.textContent  = Math.round(volumeT*100);
+  motionLabel.textContent  = Math.round(motionT*100);
 }
 
 comfort.value = Math.round(comfort01*100);
@@ -79,10 +85,10 @@ syncLabels();
 comfort.addEventListener('input', ()=>{
   setComfort(pctTo01(comfort.value));
   if (!advancedTouched){
-    setVolume(comfort01);
-    setMotion(Math.min(comfort01, 0.60)); // keep motion gentle by default
-    volume.value = Math.round(volume01*100);
-    motion.value = Math.round(motion01*100);
+    setVolume(comfortT);
+    setMotion(Math.min(comfortT, 0.60)); // keep motion gentle by default
+    volume.value = Math.round(volumeT*100);
+    motion.value = Math.round(motionT*100);
   }
   syncLabels();
 });
@@ -100,11 +106,7 @@ motion.addEventListener('input', ()=>{
 });
 
 showEdgesEl.addEventListener('change', ()=>{
-  showEdges = !!showEdgesEl.checked;
-});
-
-
-
+  setEdges(showEdgesEl.checked);
 });
 
 // ---------- Data ----------
@@ -119,6 +121,7 @@ let lfoOsc = null;
 let lfoGain = null;
 let ampGain = null;
 let masterGain = null;
+let sessionGain = null;
 let noiseNode = null;
 let running = false;
 
@@ -176,11 +179,6 @@ function renderLogs(){
 function escapeHtml(s){
   return (s||'').toString().replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-let comfort01 = 0.40;
-let volume01 = 0.40;
-let motion01 = 0.35;
-let showEdges = true;
-
 // Session timing
 const SESSION_T = 8*60; // 8 minutes
 let t0 = 0;
@@ -238,9 +236,12 @@ function ensureAudio(){
   if (audioCtx) return;
 
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  sessionGain = audioCtx.createGain();
+  sessionGain.gain.value = 0.0;
+  sessionGain.connect(audioCtx.destination);
   masterGain = audioCtx.createGain();
   masterGain.gain.value = 0.0;
-  masterGain.connect(audioCtx.destination);
+  masterGain.connect(sessionGain);
 
   ampGain = audioCtx.createGain();
   ampGain.gain.value = 0.0;
@@ -258,7 +259,6 @@ function ensureAudio(){
   lfoOsc.frequency.value = 1/6.0; // will be set dynamically
   lfoGain = audioCtx.createGain();
   lfoGain.gain.value = 0.0; // depth
-  lfoOsc.connect(lfoGain);
 
   // Bias gain so (1-d) + d*sin^2
   // We'll approximate sin^2 by: (sin + 1)/2 then squared via waveshaper.
@@ -272,17 +272,14 @@ function ensureAudio(){
   }
   shaper.curve = curve;
   shaper.oversample = '2x';
-  lfoGain.connect(shaper);
-
-  const modGain = audioCtx.createGain();
-  modGain.gain.value = 0.0; // not used directly
-  shaper.connect(modGain.gain); // drive ampGain.gain
+  lfoOsc.connect(shaper);
+  shaper.connect(lfoGain);
+  lfoGain.connect(ampGain.gain);
 
   // Add floor so gain never hits 0
   const floor = audioCtx.createConstantSource();
   floor.offset.value = 0.65; // will be set dynamically (1-d)
-  floor.connect(modGain.gain);
-  modGain.connect(ampGain);
+  floor.connect(ampGain.gain);
 
   // Optional pink-ish noise (simple filtered white)
   const noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate*2, audioCtx.sampleRate);
@@ -300,7 +297,7 @@ function ensureAudio(){
   noiseFilter.connect(noiseGain);
   noiseGain.connect(masterGain);
 
-  noiseNode = { noise, noiseGain, floor, modGain, lfoShaper: shaper };
+  noiseNode = { noise, noiseGain, floor };
 
   carrierOsc.start();
   lfoOsc.start();
@@ -313,9 +310,8 @@ function setComfort(x){ comfortT = clamp(x,0,1); if(!running) comfort01 = comfor
 function setVolume(x){ volumeT  = clamp(x,0,1); if(!running) volume01  = volumeT; }
 function setMotion(x){ motionT  = clamp(x,0,1); if(!running) motion01  = motionT; }
 function setEdges(x){
-  edgesT = !!x;
-  edgeAlphaT = edgesT ? 1 : 0;
-  if(!running){ showEdges = edgesT; edgeAlpha = edgeAlphaT; }
+  edgeAlphaT = x ? 1 : 0;
+  if(!running){ showEdges = !!x; edgeAlpha = edgeAlphaT; }
 }
 
 function applyGroundingMode(){
@@ -399,7 +395,7 @@ function updateAudio(nowSec){
   lfoGain.gain.setTargetAtTime(safeDepth, audioCtx.currentTime, 0.10);
 
   // Loudness cap by intensity (conservative)
-  const loud = lerp(0.02, 0.10, volume01);
+  const loud = 0.10 * volume01;
   masterGain.gain.setTargetAtTime(Em * loud, audioCtx.currentTime, 0.12);
 
   // Noise bed
@@ -409,7 +405,6 @@ function updateAudio(nowSec){
 // ---------- Visual: deterministic 12×12×12 lattice projection ----------
 let points = [];
 let edges = [];
-let showEdges = true;
 function buildPoints(){
   // Create 12^3 = 1728 points in a cube centered at origin.
   points = [];
@@ -457,6 +452,7 @@ function rotate3(p, ax, ay, az){
 }
 
 function draw(nowSec){
+  if (running) nowSec = audioCtx.currentTime - t0;
   resize();
   const w = canvas.width, h = canvas.height;
   const cx = w/2, cy = h/2;
@@ -481,6 +477,7 @@ function draw(nowSec){
   motion01  = lerp(motion01,  motionT,  0.08);
   edgeAlpha = lerp(edgeAlpha, edgeAlphaT, 0.10);
   showEdges = edgeAlpha > 0.01;
+  updateAudio(nowSec);
 
   // Pulse phase from audio-like timing (even if audio not started yet)
   const { P, d } = phaseParams(nowSec, archParams.baseP, pParams.calmBias, pParams.maxDepth);
@@ -585,7 +582,7 @@ for (const p of projected){
   }
 
   // Auto-complete at end of 8-minute reset
-  if (running && !completionSent && nowSec >= 480){
+  if (running && !completionSent && nowSec >= SESSION_T){
     completionSent = true;
     requestStop('completed');
   }
@@ -607,22 +604,29 @@ function openPre(){
 async function startSession(pre){
   if (!DATA) return;
   PRESET = DATA.omega_master.find(x=>x.name===presetSel.value) || DATA.omega_master[0];
-  ARCH = DATA.frequency_matrix.find(x=>x['Frequency Archetype']===archetypeSel.value) || DATA.frequency_matrix[0];
+  ARCH = DATA.frequency_archetypes.find(x=>x['Frequency Archetype']===archetypeSel.value) || DATA.frequency_archetypes[0];
+
+  ensureAudio();
+  await audioCtx.resume();
+  t0 = audioCtx.currentTime;
+  masterGain.gain.cancelScheduledValues(t0);
+  masterGain.gain.setValueAtTime(0, t0);
+  sessionGain.gain.cancelScheduledValues(t0);
+  sessionGain.gain.setValueAtTime(1, t0);
+  sessionGain.gain.setValueAtTime(1, t0 + SESSION_T - 35);
+  sessionGain.gain.linearRampToValueAtTime(0, t0 + SESSION_T);
 
   // Create session record (1728D stays internal)
   currentSession = {
     tsStart: Date.now(),
     preset: PRESET.name,
     archetype: (ARCH['Frequency Archetype']||'').toString(),
-    intensity: Number(intensity.value),
+    intensity: Math.round(comfortT*100),
     pre: pre,
     stopReason: 'running',
     durationSec: 0
   };
 
-  await initAudioIfNeeded();
-  setArchetypeParams();
-  applyPresetToEngines();
   setRunning(true);
   pendingStopReason = null;
   completionSent = false;
@@ -664,6 +668,8 @@ function setRunning(on){
   running = on;
   startBtn.disabled = on;
   stopBtn.disabled = !on;
+  presetSel.disabled = on;
+  archetypeSel.disabled = on;
 }
 
 async function start(){
@@ -679,6 +685,12 @@ function stop(){
 startBtn.addEventListener('click', ()=>openPre());
 stopBtn.addEventListener('click', ()=>requestStop('user_stop'));
 viewLogsBtn.addEventListener('click', ()=>{ renderLogs(); showModal(modalLogs,true); });
+presetSel.addEventListener('change', ()=>{
+  PRESET = DATA.omega_master.find(p=>p.name===presetSel.value);
+});
+archetypeSel.addEventListener('change', ()=>{
+  ARCH = DATA.frequency_archetypes.find(a=>a['Frequency Archetype']===archetypeSel.value);
+});
 
 groundingBtn.addEventListener('click', ()=>{
   applyGroundingMode();
@@ -695,8 +707,16 @@ preContinue.addEventListener('click', async ()=>{
     return;
   }
   const pre = { state: Number(preState.value), body: Number(preBody.value) };
-  showModal(modalPre,false);
-  await startSession(pre);
+  preContinue.disabled = true;
+  try {
+    await startSession(pre);
+    showModal(modalPre,false);
+  } catch (err) {
+    console.error(err);
+    alert('Unable to start audio. Check your browser audio settings and try again.');
+  } finally {
+    preContinue.disabled = false;
+  }
 });
 
 postDiscard.addEventListener('click', ()=>{
@@ -727,6 +747,7 @@ logsExport.addEventListener('click', ()=>{
 async function boot(){
   buildPoints();
   const resp = await fetch(DATA_URL);
+  if (!resp.ok) throw new Error(`Data request failed: ${resp.status}`);
   DATA = await resp.json();
 
   // Populate selects
@@ -746,6 +767,9 @@ async function boot(){
     archetypeSel.appendChild(opt);
   }
   archetypeSel.value = 'Alpha';
+  PRESET = DATA.omega_master[0];
+  ARCH = DATA.frequency_archetypes.find(a=>a['Frequency Archetype']===archetypeSel.value) || DATA.frequency_archetypes[0];
+  startBtn.disabled = false;
 
   // Start render loop
   resize();
